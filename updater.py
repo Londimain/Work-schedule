@@ -208,7 +208,25 @@ def _download_and_run(app, download_url):
 
 def _run_installer(app, setup_path, popup):
     try:
-        subprocess.Popen([setup_path, '/SILENT', '/CLOSEAPPLICATIONS', '/RESTARTAPPLICATIONS'])
+        import tempfile
+        import glob
+        import shutil
+        import os
+        import time
+
+        # Даем программе время закрыться, чтобы освободить файлы
+        time.sleep(1.5)
+
+        # Очищаем старые временные папки PyInstaller (_MEI*)
+        temp_dir = tempfile.gettempdir()
+        for mei_dir in glob.glob(os.path.join(temp_dir, '_MEI*')):
+            try:
+                shutil.rmtree(mei_dir, ignore_errors=True)
+            except Exception:
+                pass
+
+        # Запускаем установщик
+        subprocess.Popen([setup_path, '/SILENT', '/CLOSEAPPLICATIONS'])
         popup.dismiss()
         app.stop()
     except Exception as e:

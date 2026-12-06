@@ -1,6 +1,4 @@
 ; Скрипт установщика для программы "Табель учёта рабочего времени"
-; Создан для сборки, выполненной через PyInstaller (файл Work schedule.exe в папке dist)
-
 #define MyAppName "Табель учёта рабочего времени"
 #define MyAppVersion "1.3.5"
 #define MyAppPublisher "ОАО ""Компания МогНат"""
@@ -17,7 +15,7 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 CloseApplications=force
-RestartApplications=yes
+RestartApplications=no
 
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
@@ -41,25 +39,18 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 
-; --- ВЫДАЕМ ПРАВА НА ЗАПИСЬ В ПАПКУ ПРОГРАММЫ ---
 [Dirs]
-; Разрешаем обычным пользователям писать в папку программы и её подпапку "Табель"
 Name: "{app}"; Permissions: users-modify
 Name: "{app}\Табель"; Permissions: users-modify
 
 [Icons]
-; Ярлык в меню "Пуск"
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-
-; --- ИЗМЕНЕНО: Ярлык "Отчёты табеля" теперь ведет в папку программы ---
 Name: "{group}\Отчёты табеля"; Filename: "{app}\Табель"; IconFilename: "{app}\{#MyAppExeName}"; IconIndex: 0
-
-; Ярлык на рабочем столе (создается, только если выбрана соответствующая задача)
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
-
-; --- ИЗМЕНЕНО: Ярлык "Отчёты табеля" на рабочем столе ведет в папку программы ---
 Name: "{autodesktop}\Отчёты табеля"; Filename: "{app}\Табель"; IconFilename: "{app}\{#MyAppExeName}"; IconIndex: 0; Tasks: desktopicon
 
 [Run]
+; Стандартный запуск после установки (покажет галочку, если запускать вручную). 
+; При тихом обновлении (с флагом /SILENT) этот пункт будет проигнорирован.
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
