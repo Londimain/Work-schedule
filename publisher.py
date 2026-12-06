@@ -37,7 +37,7 @@ class PublisherApp:
         self.root.title("Публикатор обновлений Табеля")
 
         window_width = 600
-        window_height = 560
+        window_height = 530
         screen_width = root.winfo_screenwidth()
         screen_height = root.winfo_screenheight()
         center_x = int(screen_width / 2 - window_width / 2)
@@ -90,7 +90,6 @@ class PublisherApp:
             print("Ошибка сохранения конфига:", e)
 
     def _build_ui(self):
-        # Читаем только текущую версию — notes поле оставляем ПУСТЫМ
         current_version = "1.3.2"
         local_json = os.path.join(BASE_DIR, "version.json")
         if os.path.exists(local_json):
@@ -115,12 +114,33 @@ class PublisherApp:
         frame1 = tk.LabelFrame(self.root, text=" Шаг 1: Обновление локальных файлов ", padx=10, pady=10)
         frame1.pack(fill="x", padx=10, pady=10)
 
-        tk.Label(frame1, text=f"Текущая версия: {current_version}").pack(anchor="w")
-        tk.Label(frame1, text="Новая версия (например, 1.3.3):").pack(anchor="w", pady=(5, 0))
-
-        self.ver_entry = tk.Entry(frame1, width=20, font=("Arial", 12))
-        self.ver_entry.pack(anchor="w", pady=5)
+        top_row = tk.Frame(frame1)
+        top_row.pack(fill="x", pady=5)
+        tk.Label(top_row, text=f"Текущая: {current_version}").pack(side="left")
+        tk.Label(top_row, text="  |  Новая:", font=("Arial", 10, "bold")).pack(side="left")
+        
+        self.ver_entry = tk.Entry(top_row, width=15, font=("Arial", 12))
+        self.ver_entry.pack(side="left", padx=5)
         self.ver_entry.insert(0, next_version)
+
+        # Поле "Что нового" в Шаге 1
+        tk.Label(frame1, text="Что нового (Release Notes):").pack(anchor="w", pady=(10, 0))
+        self.notes_text = tk.Text(frame1, height=9, width=60, font=("Arial", 10))
+        self.notes_text.pack(fill="x", pady=5)
+        
+        # Кнопка вставки шаблона (оранжевая, на всю ширину)
+        template_btn = tk.Button(
+            frame1, 
+            text="Вставить шаблон", 
+            command=self.insert_template,
+            font=("Arial", 9, "bold"), 
+            bg="#3A0566",        # <--- Оранжевый фон
+            fg="white",          # <--- Белый текст
+            activebackground="#55257C", # Цвет при нажатии
+            activeforeground="white",
+            justify="center"
+        )
+        template_btn.pack(fill="x", pady=(0, 5))
 
         btn_update = tk.Button(
             frame1, text="Обновить файлы (version.py, .iss, .txt, .json)",
@@ -143,11 +163,6 @@ class PublisherApp:
         btn_browse = tk.Button(path_frame, text="Обзор...", command=self.browse_folder)
         btn_browse.pack(side="left", padx=(5, 0))
 
-        tk.Label(frame2, text="Что нового (Release Notes):").pack(anchor="w", pady=(10, 0))
-        self.notes_text = tk.Text(frame2, height=9, width=60, font=("Arial", 10))
-        self.notes_text.pack(fill="x", pady=5)
-        # Поле намеренно пустое — заполняется вручную под новую версию
-
         btn_publish = tk.Button(
             frame2, text="Скопировать установщик и обновить version.json в сети",
             bg="#2196F3", fg="white", font=("Arial", 10, "bold"),
@@ -156,6 +171,18 @@ class PublisherApp:
 
         self.status_lbl = tk.Label(self.root, text="Готов к работе", fg="gray")
         self.status_lbl.pack(side="bottom", pady=5)
+
+    def insert_template(self):
+        template = (
+            "• Добавлена настройка «Авто норма» для должностей.\n"
+            "• Обновлены правила расчёта ночных часов (для обычных дней и для 2-й смены).\n"
+            "• Ручные правки итогов теперь применяются и сохраняются мгновенно.\n"
+            "• Улучшен экспорт в Excel: выровнены подписи, исправлены отступы.\n"
+            "• Исправлены расчёты сверхурочных в неполных неделях месяца.\n"
+            "• Устранены визуальные недочёты в таблице табеля."
+        )
+        self.notes_text.delete("1.0", tk.END)
+        self.notes_text.insert("1.0", template)
 
     def browse_folder(self):
         folder = filedialog.askdirectory(title="Выберите сетевую папку для обновлений")
@@ -228,18 +255,38 @@ class PublisherApp:
         except Exception as e:
             errors.append(f"version_info.txt: {e}")
 
-        # 4. Локальный version.json — только версии, БЕЗ history
-        #    (history пишется отдельно в publish_release, чтобы не плодить
-        #     записи с устаревшими notes, если пользователь ещё не заполнил поле)
+        # 4. Локальный version.json
         path_json = os.path.join(BASE_DIR, "version.json")
         try:
             if os.path.exists(path_json):
                 with open(path_json, 'r', encoding='utf-8') as f:
                     vdata = json.load(f)
             else:
-                vdata = {"release_notes": "- Исправлены ошибки\n- Улучшена стабильность"}
+                vdata = {}
 
             vdata['latest_version'] = version
+
+            raw_notes = self.notes_text.get("1.0", "end-1c").strip()
+            if raw_notes:
+                notes = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', raw_notes)
+                notes = re.sub(r'[^\S\r\n]', ' ', notes)
+                notes = notes.replace('\r\n', '\n').replace('\r', '\n')
+                notes = re.sub(r' +', ' ', notes)
+
+                vdata['release_notes'] = notes
+
+                existing_history = vdata.get("history", [])
+                if not isinstance(existing_history, list):
+                    existing_history = []
+                
+                existing_history = [h for h in existing_history if h.get("version") != version]
+                
+                existing_history.insert(0, {
+                    "version": version,
+                    "date": datetime.date.today().strftime("%d.%m.%Y"),
+                    "notes": notes
+                })
+                vdata['history'] = existing_history
 
             if 'download_url' in vdata and vdata['download_url']:
                 vdata['download_url'] = re.sub(
@@ -269,7 +316,6 @@ class PublisherApp:
         version = self.ver_entry.get().strip()
         net_path = self.network_path.get().strip()
 
-        # Проверка пустых release notes (предупреждаем, но не блокируем)
         raw_notes = self.notes_text.get("1.0", "end-1c").strip()
         if not raw_notes:
             if not messagebox.askyesno(
@@ -387,6 +433,14 @@ class PublisherApp:
 
             with open(json_path, 'w', encoding='utf-8') as f:
                 json.dump(version_data, f, ensure_ascii=False, indent=4)
+
+            # --- Синхронизируем локальный version.json ---
+            local_json_path = os.path.join(BASE_DIR, "version.json")
+            try:
+                with open(local_json_path, 'w', encoding='utf-8') as f:
+                    json.dump(version_data, f, ensure_ascii=False, indent=4)
+            except Exception as e:
+                print(f"Не удалось обновить локальный version.json: {e}")
 
             self.status_lbl.config(text=f"Успешно опубликовано v{version}", fg="green")
 

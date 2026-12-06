@@ -137,6 +137,7 @@ def load_data():
                 data.setdefault('night_flags', {})
                 data.setdefault('overtime_flags', {})
                 data.setdefault('no_weekends_flags', {})
+                data.setdefault('auto_norm_flags', {})          # ← новая строка
                 data.setdefault('departments', list(DEFAULT_DEPARTMENTS))
                 data.setdefault('organization', DEFAULT_ORG)
                 data.setdefault('energetic_name', DEFAULT_ENERGETIC)
@@ -161,7 +162,9 @@ def load_data():
         except Exception: pass
     data = {
         "employees": [], "timesheets": {},
-        "positions": list(DEFAULT_POSITIONS), "night_flags": {}, "overtime_flags": {}, "no_weekends_flags": {},
+        "positions": list(DEFAULT_POSITIONS), "night_flags": {},
+        "overtime_flags": {}, "no_weekends_flags": {},
+        "auto_norm_flags": {},                                   # ← новая строка
         "departments": list(DEFAULT_DEPARTMENTS), "organization": DEFAULT_ORG,
         "energetic_name": DEFAULT_ENERGETIC, "department_energetic": {},
         "signer_positions": ['Энергетик'], "director_name": DEFAULT_DIRECTOR, "extra_employees": {},
@@ -262,11 +265,12 @@ def _read_disk():
 _CONFIG_KEYS = (
     'organization', 'director_name', 'energetic_name',
     'night_flags', 'overtime_flags', 'no_weekends_flags', 'holidays_only_flags',
+    'auto_norm_flags',                                           # ← новая строка
     'positions', 'departments', 'employees', 'extra_employees',
     'department_energetic', 'department_signer', 'signer_positions',
     'shared_signers', 'result_overrides',
     'day_highlights',
-    'department_passwords',   # <-- НОВОЕ
+    'department_passwords',
 )
 
 def save_cells(app_data, month_key, cells):

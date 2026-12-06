@@ -1119,6 +1119,7 @@ class EmployeesTab(BoxLayout):
         self.app.data.setdefault('overtime_flags', {})
         self.app.data.setdefault('holiday_flags', {})
         self.app.data.setdefault('no_weekends_flags', {})
+        self.app.data.setdefault('auto_norm_flags', {})              # NEW
         positions = self.app.data['positions']
         if not positions:
             self.app.data['positions'] = list(DEFAULT_POSITIONS)
@@ -1158,8 +1159,8 @@ class EmployeesTab(BoxLayout):
                 self.app.safe_save(self.app.data)
                 rebuild_list()
             ask_password_and_run(
-                DELETE_PASSWORD, _do, 
-                title="Изменение настройки", 
+                DELETE_PASSWORD, _do,
+                title="Изменение настройки",
                 description=f"Изменить настройку «Ночные» для\n«{name}»?",
                 btn_text="Изменить",
                 password_prompt="Введите пароль администратора:")
@@ -1172,8 +1173,8 @@ class EmployeesTab(BoxLayout):
                 self.app.safe_save(self.app.data)
                 rebuild_list()
             ask_password_and_run(
-                DELETE_PASSWORD, _do, 
-                title="Изменение настройки", 
+                DELETE_PASSWORD, _do,
+                title="Изменение настройки",
                 description=f"Изменить настройку «Сверхурочные» для\n«{name}»?",
                 btn_text="Изменить",
                 password_prompt="Введите пароль администратора:")
@@ -1186,11 +1187,27 @@ class EmployeesTab(BoxLayout):
                 self.app.safe_save(self.app.data)
                 rebuild_list()
             ask_password_and_run(
-                DELETE_PASSWORD, _do, 
-                title="Изменение настройки", 
-                description=f"Изменить настройку «Без вых.» для\n«{name}»?",
+                DELETE_PASSWORD, _do,
+                title="Изменение настройки",
+                description=f"Изменить настройку «Без выходных» для\n«{name}»?",
                 btn_text="Изменить",
                 password_prompt="Введите пароль администратора:")
+
+        # ---- NEW: авто-норма ----
+        def toggle_auto_norm(name):
+            rebuild_list()
+            def _do():
+                flags = self.app.data.setdefault('auto_norm_flags', {})
+                flags[name] = not flags.get(name, False)
+                self.app.safe_save(self.app.data)
+                rebuild_list()
+            ask_password_and_run(
+                DELETE_PASSWORD, _do,
+                title="Изменение настройки",
+                description=f"Изменить настройку «Авто норма» для\n«{name}»?",
+                btn_text="Изменить",
+                password_prompt="Введите пароль администратора:")
+        # ---- /NEW ----
 
         def delete_pos(ii):
             name = self.app.data['positions'][ii]
@@ -1201,6 +1218,7 @@ class EmployeesTab(BoxLayout):
                     self.app.data.get('night_flags', {}).pop(name, None)
                     self.app.data.get('overtime_flags', {}).pop(name, None)
                     self.app.data.get('no_weekends_flags', {}).pop(name, None)
+                    self.app.data.get('auto_norm_flags', {}).pop(name, None)  # NEW
                     self.app.data.get('holidays_only_flags', {}).pop(name, None)
                     self.app.safe_save(self.app.data)
                     rebuild_list()
@@ -1259,7 +1277,7 @@ class EmployeesTab(BoxLayout):
                     ok_btn.bind(on_press=err.dismiss)
                     err.open()
                     return
-                    
+
                 self.app.data['positions'][ii] = new_name
 
                 flags_n = self.app.data.setdefault('night_flags', {})
@@ -1274,6 +1292,12 @@ class EmployeesTab(BoxLayout):
                 old_flag_nw = flags_nw.pop(old_name, False)
                 flags_nw[new_name] = old_flag_nw
 
+                # NEW: авто-норма
+                flags_an = self.app.data.setdefault('auto_norm_flags', {})
+                old_flag_an = flags_an.pop(old_name, False)
+                flags_an[new_name] = old_flag_an
+                # /NEW
+
                 for emp in self.app.data['employees']:
                     if emp.get('position', '') == old_name:
                         emp['position'] = new_name
@@ -1286,8 +1310,7 @@ class EmployeesTab(BoxLayout):
             cancel.bind(on_press=p.dismiss)
             edit_wrap.bind(on_text_validate=lambda *a: on_ok())
             bind_enter_key(p, on_ok)
-            
-            # ЗАДЕРЖКА ДЛЯ ОТКРЫТИЯ ОКНА
+
             Clock.schedule_once(lambda dt: p.open(), 0.1)
 
         def rebuild_list():
@@ -1295,14 +1318,14 @@ class EmployeesTab(BoxLayout):
             items = [(i, p) for i, p in enumerate(self.app.data['positions'])]
             items.sort(key=lambda x: x[1].lower())
             for i, p in items:
-                # Используем HoverRow вместо обычного BoxLayout
                 row = HoverRow(size_hint_y=None, height=dp(48), spacing=0)
-                
+
                 add_top_border(row, color=LABEL_LIGHT, thickness=1)
                 add_bottom_border(row, color=LABEL_LIGHT, thickness=1)
                 add_left_border(row, color=LABEL_LIGHT, thickness=1)
                 add_right_border(row, color=LABEL_LIGHT, thickness=1)
 
+                # --- Ночные ---
                 night_on = bool(self.app.data['night_flags'].get(p, False))
                 night_box = BoxLayout(size_hint_x=None, width=dp(110), spacing=4)
                 cb = CheckBox(active=night_on, size_hint_x=None, width=dp(30),
@@ -1318,6 +1341,7 @@ class EmployeesTab(BoxLayout):
                 row.add_widget(night_box)
                 row.add_widget(vsep(color=LABEL_LIGHT))
 
+                # --- Сверхурочные ---
                 overtime_on = bool(self.app.data['overtime_flags'].get(p, False))
                 overtime_box = BoxLayout(size_hint_x=None, width=dp(150), spacing=4)
                 cb2 = CheckBox(active=overtime_on, size_hint_x=None, width=dp(30),
@@ -1333,20 +1357,38 @@ class EmployeesTab(BoxLayout):
                 row.add_widget(overtime_box)
                 row.add_widget(vsep(color=LABEL_LIGHT))
 
+                # --- Без выходных (переименовано, шире) ---
                 no_weekends_on = bool(self.app.data.get('no_weekends_flags', {}).get(p, False))
-                no_weekends_box = BoxLayout(size_hint_x=None, width=dp(150), spacing=4)
+                no_weekends_box = BoxLayout(size_hint_x=None, width=dp(180), spacing=4)
                 cb3 = CheckBox(active=no_weekends_on, size_hint_x=None, width=dp(30),
                                color=((0.30, 0.90, 0.40, 1) if no_weekends_on
                                       else (0.85, 0.85, 0.85, 1)))
                 cb3.bind(active=lambda inst, val, nm=p: toggle_no_weekends(nm))
                 no_weekends_box.add_widget(cb3)
-                no_weekends_box.add_widget(Label(text="Без вых.", color=(1, 1, 1, 1),
+                no_weekends_box.add_widget(Label(text="Без выходных", color=(1, 1, 1, 1),
                                                font_name=FONT_NAME,
                                                font_size=dp(14), bold=True,
                                                outline_color=(0, 0, 0, 1),
                                                outline_width=1, valign='middle'))
                 row.add_widget(no_weekends_box)
                 row.add_widget(vsep(color=LABEL_LIGHT))
+
+                # --- NEW: Авто норма ---
+                auto_norm_on = bool(self.app.data.get('auto_norm_flags', {}).get(p, False))
+                auto_norm_box = BoxLayout(size_hint_x=None, width=dp(150), spacing=4)
+                cb4 = CheckBox(active=auto_norm_on, size_hint_x=None, width=dp(30),
+                               color=((0.30, 0.90, 0.40, 1) if auto_norm_on
+                                      else (0.85, 0.85, 0.85, 1)))
+                cb4.bind(active=lambda inst, val, nm=p: toggle_auto_norm(nm))
+                auto_norm_box.add_widget(cb4)
+                auto_norm_box.add_widget(Label(text="Авто норма", color=(1, 1, 1, 1),
+                                               font_name=FONT_NAME,
+                                               font_size=dp(14), bold=True,
+                                               outline_color=(0, 0, 0, 1),
+                                               outline_width=1, valign='middle'))
+                row.add_widget(auto_norm_box)
+                row.add_widget(vsep(color=LABEL_LIGHT))
+                # --- /NEW ---
 
                 pos_lbl = Label(text=p, color=(1, 1, 1, 1),
                                 font_name=FONT_NAME,
@@ -1394,11 +1436,12 @@ class EmployeesTab(BoxLayout):
                 err.open()
                 new_pos_wrap.text = ''
                 return
-                
+
             self.app.data['positions'].append(txt)
             self.app.data.setdefault('night_flags', {}).setdefault(txt, False)
             self.app.data.setdefault('overtime_flags', {}).setdefault(txt, False)
             self.app.data.setdefault('no_weekends_flags', {}).setdefault(txt, False)
+            self.app.data.setdefault('auto_norm_flags', {}).setdefault(txt, False)  # NEW
             self.app.safe_save(self.app.data)
             new_pos_wrap.text = ''
             rebuild_list()
@@ -1417,15 +1460,13 @@ class EmployeesTab(BoxLayout):
                       size_hint=(0.9, 0.65), title_color=LABEL_LIGHT,
                       title_font=FONT_NAME, auto_dismiss=False)
         close_btn.bind(on_press=popup.dismiss)
-        
-        # --- ПРИВЯЗКА ДЛЯ АВТООБНОВЛЕНИЯ ---
+
         self.active_positions_popup = popup
         self.active_positions_rebuild = rebuild_list
         def on_pos_dismiss(*args):
             self.active_positions_popup = None
             self.active_positions_rebuild = None
         popup.bind(on_dismiss=on_pos_dismiss)
-        # -----------------------------------
 
         popup.open()
         rebuild_list()

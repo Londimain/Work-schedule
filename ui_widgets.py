@@ -579,6 +579,8 @@ class DayCell(BoxLayout):
             self._hl_rect.size = (0, 0)
 
 class ResultCell(BoxLayout):
+    MODIFIED_FG = (1.00, 0.65, 0.15, 1)  # яркий оранжевый — ручная правка
+
     def __init__(self, text='0', fg_color=LABEL_LIGHT,
                  show_left=False, show_right=True,
                  border_color=(0, 0, 0, 1), border_th=1,
@@ -587,6 +589,8 @@ class ResultCell(BoxLayout):
         super().__init__(orientation='horizontal', **kwargs)
         self._on_cell_touch_down = on_cell_touch_down
         self._highlighted = False
+        self._modified = False
+        self._default_fg = fg_color
         if show_left:
             add_left_border(self, color=border_color, thickness=border_th)
         if show_right:
@@ -611,6 +615,15 @@ class ResultCell(BoxLayout):
         self._highlighted = bool(on)
         self._update_hl()
 
+    def set_modified(self, on):
+        on = bool(on)
+        if on == self._modified:
+            return
+        self._modified = on
+        color = self.MODIFIED_FG if on else self._default_fg
+        self._field._fg = color
+        self._field._rebuild_texture(self._field.text)
+        
     def on_touch_down(self, touch):
         if self.collide_point(*touch.pos):
             if self._on_cell_touch_down is not None:

@@ -28,7 +28,7 @@ from config import (FONT_NAME, LABEL_LIGHT, MONTHS, YEARS, SPINNER_BG, SPINNER_F
 from data_storage import get_local_signers, set_local_signers
 from data_utils import (classify_day, analyze_row, apply_overtime, fmt_hours, 
                         calc_norm_hours, set_local_show_legend, get_local_show_legend,
-                        save_data)
+                        calc_auto_norm_adjustment, save_data)
 
 from ui_helpers import (NoOverscrollEffect, add_top_border, add_bottom_border,
                         add_left_border, add_right_border, vsep, ask_password_and_run,
@@ -1046,6 +1046,7 @@ class ReportTab(BoxLayout):
         y = int(self.year_spinner.text)
         m = MONTHS.index(self.month_spinner.text) + 1
         key = f"{y}-{m:02d}"
+        overrides_all = self.app.data.get('result_overrides', {}).get(key, {})
 
         emps = [emp for emp in self.app.data['employees'] if emp.get('show_in_timesheet', False)]
         dept = emps[0].get('department', '') if emps else ''
@@ -1099,8 +1100,16 @@ class ReportTab(BoxLayout):
             emp_hl = set(month_hl.get(emp_id, []))
             res = analyze_row(values, day_types, night_on, no_weekends_on,
                               highlighted_days=emp_hl)
+            
+            # Учет авто-нормы для сверхурочных
+            _delta_norm = 0.0
+            _extra_work = 0.0
+            if overtime_on or bool(self.app.data.get('auto_norm_flags', {}).get(pos_name, False)):
+                _delta_norm, _extra_work, _, _ = calc_auto_norm_adjustment(y, m, values)
+            emp_norm = norm_hours + _delta_norm
+
             if overtime_on:
-                apply_overtime(res, norm_hours)
+                apply_overtime(res, emp_norm, extra_work=_extra_work)
             else:
                 res['сверхурочные'] = 0.0
             emp_over = overrides_all.get(emp_id, {})
@@ -1143,6 +1152,8 @@ class ReportTab(BoxLayout):
         night_flags = self.app.data.get('night_flags', {})
         overtime_flags = self.app.data.get('overtime_flags', {})
         no_weekends_flags = self.app.data.get('no_weekends_flags', {})
+        auto_norm_flags = self.app.data.get('auto_norm_flags', {})
+        overrides_all = self.app.data.get('result_overrides', {}).get(key, {})
         org = self.app.data.get('organization', DEFAULT_ORG)
         dept = self._get_dept()
         signer_pos, signer_name = self._get_signer(dept)
@@ -1163,6 +1174,29 @@ class ReportTab(BoxLayout):
         else:
             norm_line = (f"  Норма: {work_days} будних × 8 = {fmt_hours(norm_hours)} ч")
 
+        # --- ИНДИВИДУАЛЬНАЯ НОРМА ПО НЕПОЛНЫМ НЕДЕЛЯМ (ПО ФИО) ---
+        auto_norm_flags = self.app.data.get('auto_norm_flags', {})
+        auto_norm_lines = []
+
+        for emp in employees:
+            pos = emp.get('position', '')
+            if auto_norm_flags.get(pos, False):
+                emp_id = emp['id']
+                vals = [ts.get(emp_id, {}).get(str(d), '') for d in range(1, days_in_month + 1)]
+                delta_norm, _, _, _ = calc_auto_norm_adjustment(y, m, vals)
+                emp_norm = norm_hours + delta_norm
+                emp_name = format_name(emp.get('name', '') or '')
+                if delta_norm > 0.001:
+                    auto_norm_lines.append(
+                        f"  Норма ({emp_name}): {fmt_hours(emp_norm)} ч  "
+                        f"(база {fmt_hours(norm_hours)} + поправка {fmt_hours(delta_norm)})"
+                    )
+                else:
+                    auto_norm_lines.append(
+                        f"  Норма ({emp_name}): {fmt_hours(emp_norm)} ч"
+                    )
+        # ---------------------------------------------
+
         sep = "─" * 90
         lines = [
             "  ТАБЕЛЬ УЧЁТА РАБОЧЕГО ВРЕМЕНИ",
@@ -1170,6 +1204,7 @@ class ReportTab(BoxLayout):
             f"  Организация: {org}",
             f"  Отдел: {dept}",
             norm_line,
+        ] + auto_norm_lines + [
             sep,
             f"  Сотрудников: {len(employees)}",
             f"  Списочная численность: {spis_count}",
@@ -1221,18 +1256,33 @@ class ReportTab(BoxLayout):
             emp_hl = set(month_hl.get(emp.get('id'), []))
             res = analyze_row(values, day_types, night_on, no_weekends_on,
                               highlighted_days=emp_hl)
+            
+            # Учет авто-нормы
+            _delta_norm = 0.0
+            _extra_work = 0.0
+            if overtime_on or bool(auto_norm_flags.get(pos_name, False)):
+                _delta_norm, _extra_work, _, _ = calc_auto_norm_adjustment(y, m, values)
+            
+            emp_norm = norm_hours + _delta_norm
+
             if overtime_on:
-                apply_overtime(res, norm_hours)
+                apply_overtime(res, emp_norm, extra_work=_extra_work)
             else:
                 res['сверхурочные'] = 0.0
+
+            emp_over = overrides_all.get(emp_id, {})
+
+            def _v(k, default):
+                return emp_over.get(k, default)
+
             nm = (format_name(emp.get('name', '') or ''))[:name_w].ljust(name_w)
             lines.append(
                 f"   {idx + 1:>2}. {nm} "
-                f"явок {res['явки']:>2}  часов {fmt_hours(res['часы']):>7}  "
-                f"сверхур {fmt_hours(res['сверхурочные']):>5}  "
-                f"празд {fmt_hours(res['праздничные']):>5}  "
-                f"В {res['вых']:>2}  О {res['отп']:>2}  РО {res['отп_роды']:>2}  "
-                f"К {res['командировка']:>2}  Б {res['бол']:>2}"
+                f"явок {_v('явки', res['явки']):>2}  часов {fmt_hours(_v('часы', res['часы'])):>7}  "
+                f"сверхур {fmt_hours(_v('сверхурочные', res['сверхурочные'])):>5}  "
+                f"празд {fmt_hours(_v('праздничные', res['праздничные'])):>5}  "
+                f"В {_v('вых', res['вых']):>2}  О {_v('отп', res['отп']):>2}  РО {_v('отп_роды', res['отп_роды']):>2}  "
+                f"К {_v('командировка', res['командировка']):>2}  Б {_v('бол', res['бол']):>2}"
             )
 
         lines += ["", sep, "  Нажмите «Сохранить в Excel», чтобы получить файл .xlsx"]

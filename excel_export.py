@@ -24,7 +24,8 @@ except Exception as _e:
 
 from config import (MONTHS, RIGHT_COLUMNS, RIGHT_COLUMN_GROUPS,
                     WEEKDAYS_SHORT, DEFAULT_ORG, BASE_DIR, DEFAULT_DIRECTOR)
-from data_calc import classify_day, analyze_row, apply_overtime, fmt_hours, calc_norm_hours
+from data_calc import (classify_day, analyze_row, apply_overtime, fmt_hours,
+                       calc_norm_hours, calc_auto_norm_adjustment)
 from data_storage import get_local_signers, get_visible_right_columns
 
 EXCEL_FONT = 'Times New Roman'
@@ -255,6 +256,7 @@ def export_full_excel(tab, *args, force_dept=None, save_dir=None,
     night_flags = tab.app.data.get('night_flags', {})
     overtime_flags = tab.app.data.get('overtime_flags', {})
     no_weekends_flags = tab.app.data.get('no_weekends_flags', {})
+    auto_norm_flags = tab.app.data.get('auto_norm_flags', {})       # NEW
     org = tab.app.data.get('organization', DEFAULT_ORG)
     signer_pos, signer_name = tab._get_signer(dept)
     director_name = tab.app.data.get('director_name', DEFAULT_DIRECTOR)
@@ -446,8 +448,21 @@ def export_full_excel(tab, *args, force_dept=None, save_dir=None,
             bool(no_weekends_flags.get(pos_name, False)),
             highlighted_days=emp_hl,
         )
+
+        # Компенсация по неполным неделям.
+        # ВАЖНО: она нужна всегда, когда включены сверхурочные, иначе 8 часов
+        # из неполной недели засчитываются дважды (сначала как отработанные,
+        # потом ещё раз в норме месяца). Флаг auto_norm_flags теперь влияет
+        # ТОЛЬКО на отображение индивидуальной нормы отдельной строкой.
+        _delta_norm = 0.0
+        _extra_work = 0.0
+        if bool(overtime_flags.get(pos_name, False)) or bool(auto_norm_flags.get(pos_name, False)):
+            _delta_norm, _extra_work, _, _ = calc_auto_norm_adjustment(y, m, values)
+        
+        emp_norm = norm_hours + _delta_norm
+
         if bool(overtime_flags.get(pos_name, False)):
-            apply_overtime(res, norm_hours)
+            apply_overtime(res, emp_norm, extra_work=_extra_work)
         else:
             res['сверхурочные'] = 0.0
             
@@ -557,39 +572,67 @@ def export_full_excel(tab, *args, force_dept=None, save_dir=None,
 
     row += 2
     ws.row_dimensions[row].height = 24
-    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4) # Расширено до 4
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=3)
     c = ws.cell(row=row, column=1, value="Норма рабочего времени:")
     c.font = f_sig
     c.alignment = Alignment(horizontal='left', vertical='center')
     
-    ws.merge_cells(start_row=row, start_column=5, end_row=row, end_column=9) # Сдвинуто на 5
-    c2 = ws.cell(row=row, column=5, value=f"{fmt_hours(norm_hours)} ч")
+    ws.merge_cells(start_row=row, start_column=4, end_row=row, end_column=8)
+    c2 = ws.cell(row=row, column=4, value=f"{fmt_hours(norm_hours)}")
     c2.font = f_sig_bold
     c2.alignment = Alignment(horizontal='left', vertical='center')
 
+    # --- Индивидуальная норма по неполным неделям (по ФИО) ---
+    for emp in employees:
+        pos = emp.get('position', '')
+        emp_id = emp['id']
+        day_data = ts.get(emp_id, {})
+        vals = [day_data.get(str(d), '') for d in range(1, days_in_month + 1)]
+        delta_norm, _, _, _ = calc_auto_norm_adjustment(y, m, vals)
+
+        show_norm = bool(auto_norm_flags.get(pos, False)) or (delta_norm > 0.001)
+        if not show_norm:
+            continue
+
+        emp_norm = norm_hours + delta_norm
+        emp_name = format_name(emp.get('name', '') or '')
+
+        row += 1
+        ws.row_dimensions[row].height = 24
+        
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=3)
+        c = ws.cell(row=row, column=1, value=f"Норма {emp_name}:")
+        c.font = f_sig
+        c.alignment = Alignment(horizontal='left', vertical='center')
+
+        ws.merge_cells(start_row=row, start_column=4, end_row=row, end_column=8)
+        c2 = ws.cell(row=row, column=4, value=f"{fmt_hours(emp_norm)}")
+        c2.font = f_sig_bold
+        c2.alignment = Alignment(horizontal='left', vertical='center')
+
     row += 1
     ws.row_dimensions[row].height = 24
-    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4)
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=3)
     c = ws.cell(row=row, column=1, value="Списочная численность:")
     c.font = f_sig
     c.alignment = Alignment(horizontal='left', vertical='center')
     
-    ws.merge_cells(start_row=row, start_column=5, end_row=row, end_column=9)
-    c2 = ws.cell(row=row, column=5, value=spis_count)
+    ws.merge_cells(start_row=row, start_column=4, end_row=row, end_column=8)
+    c2 = ws.cell(row=row, column=4, value=spis_count)
     c2.font = f_sig_bold
     c2.alignment = Alignment(horizontal='left', vertical='center')
 
     row += 1
     ws.row_dimensions[row].height = 24
-    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4)
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=3)
     c = ws.cell(row=row, column=1, value="Среднесписочная численность:")
     c.font = f_sig
     c.alignment = Alignment(horizontal='left', vertical='center')
     
-    ws.merge_cells(start_row=row, start_column=5, end_row=row, end_column=9)
+    ws.merge_cells(start_row=row, start_column=4, end_row=row, end_column=8)
     val_avg = round(avg_count, 2)
     if val_avg == int(val_avg): val_avg = int(val_avg)
-    c2 = ws.cell(row=row, column=5, value=val_avg)
+    c2 = ws.cell(row=row, column=4, value=val_avg)
     c2.font = f_sig_bold
     c2.alignment = Alignment(horizontal='left', vertical='center')
 
@@ -654,7 +697,7 @@ def export_full_excel(tab, *args, force_dept=None, save_dir=None,
 
     c = ws.cell(row=sig_row, column=LEFT_COL, value=signer_pos)
     c.font = f_sig
-    c.alignment = Alignment(horizontal='left', vertical='center')
+    c.alignment = Alignment(horizontal='right', vertical='center')
     sig_name_col = min(LEFT_COL + 25, total_cols)
     c = ws.cell(row=sig_row, column=sig_name_col, value=signer_name)
     c.font = f_sig
@@ -670,7 +713,7 @@ def export_full_excel(tab, *args, force_dept=None, save_dir=None,
             sig_row += 4
             c = ws.cell(row=sig_row, column=LEFT_COL, value=s.get('position', ''))
             c.font = f_sig
-            c.alignment = Alignment(horizontal='left', vertical='center')
+            c.alignment = Alignment(horizontal='right', vertical='center')
             c = ws.cell(row=sig_row, column=sig_name_col, value=s.get('name', ''))
             c.font = f_sig
             c.alignment = Alignment(horizontal='left', vertical='center')
@@ -989,15 +1032,45 @@ def export_short_excel(tab, *args):
     # В кратком отчете тоже сдвигаем значения правее
     row += 2
     ws.row_dimensions[row].height = 24
-    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4)
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=3)
     c = ws.cell(row=row, column=1, value="Норма рабочего времени:")
     c.font = f_sig
     c.alignment = Alignment(horizontal='left', vertical='center')
     
-    ws.merge_cells(start_row=row, start_column=5, end_row=row, end_column=7)
-    c2 = ws.cell(row=row, column=5, value=f"{fmt_hours(norm_hours)} ч")
+    ws.merge_cells(start_row=row, start_column=4, end_row=row, end_column=6)
+    c2 = ws.cell(row=row, column=4, value=f"{fmt_hours(norm_hours)}")
     c2.font = f_sig_bold
     c2.alignment = Alignment(horizontal='left', vertical='center')
+
+    # --- Индивидуальная норма по неполным неделям (для краткого отчета) ---
+    auto_norm_flags = tab.app.data.get('auto_norm_flags', {})
+    for emp in employees:
+        pos = emp.get('position', '')
+        emp_id = emp['id']
+        day_data = ts.get(emp_id, {})
+        vals = [day_data.get(str(d), '') for d in range(1, days_in_month + 1)]
+        delta_norm, _, _, _ = calc_auto_norm_adjustment(y, m, vals)
+
+        show_norm = bool(auto_norm_flags.get(pos, False)) or (delta_norm > 0.001)
+        if not show_norm:
+            continue
+
+        emp_norm = norm_hours + delta_norm
+        emp_name = format_name(emp.get('name', '') or '')
+
+        row += 1
+        ws.row_dimensions[row].height = 24
+        
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=3)
+        c = ws.cell(row=row, column=1, value=f"Норма {emp_name}:")
+        c.font = f_sig
+        c.alignment = Alignment(horizontal='left', vertical='center')
+
+        ws.merge_cells(start_row=row, start_column=4, end_row=row, end_column=6)
+        c2 = ws.cell(row=row, column=4, value=f"{fmt_hours(emp_norm)}")
+        c2.font = f_sig_bold
+        c2.alignment = Alignment(horizontal='left', vertical='center')
+    # --- /NEW ---
 
     # --- ШИРИНЫ ---
     EXCEL_OFFSET = 5.0 / 7.0
@@ -1028,9 +1101,9 @@ def export_short_excel(tab, *args):
     ws.row_dimensions[2].height = 35
     ws.row_dimensions[3].height = 25
     ws.row_dimensions[4].height = 25
-    ws.row_dimensions[5].height = 10
-    ws.row_dimensions[row_h1].height = 20
-    ws.row_dimensions[row_h2].height = 50
+    ws.row_dimensions[5].height = 15    # Исправлено с 10 на 15
+    ws.row_dimensions[row_h1].height = 35   # Сделали как в полном отчёте
+    ws.row_dimensions[row_h2].height = 90   # Сделали как в полном отчёте
 
     if tab.legend_cb.active:
         row += 4
